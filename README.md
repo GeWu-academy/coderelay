@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/product-hero.png" alt="桌面端提交任务后，coderelay 从四个本机 Agent 中选择一个执行。图中选中的是 Codex。" width="860" />
+  <img src="assets/desktop-routing-bbeff9f8.png" alt="桌面端提交任务后，coderelay 从四个本机 Agent 中选择一个执行。图中选中的是 Codex。" width="860" />
 </p>
 
 ## 快速开始
