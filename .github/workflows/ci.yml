@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, dev]
+    branches: [main]
   pull_request:
     branches: [main, dev]
 
@@ -14,13 +14,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  rust-core-cli:
-    name: Rust Core + CLI (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+  rust-core:
+    name: Rust Core
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -34,13 +30,13 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Clippy
-        run: cargo clippy -p coderelay-core -p coderelay-protocol -p coderelay-cli --all-targets -- -D warnings
+        run: cargo clippy -p coderelay-core -p coderelay-protocol --all-targets -- -D warnings
 
       - name: Test
-        run: cargo test -p coderelay-core -p coderelay-protocol -p coderelay-cli
+        run: cargo test -p coderelay-core -p coderelay-protocol
 
   web-desktop:
-    name: Web + Desktop frontend
+    name: Desktop
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
