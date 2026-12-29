@@ -257,3 +257,79 @@ fn shell_resolution_matches_platform_rules() {
         Platform::Win32,
     ));
 }
+
+#[tokio::test]
+async fn omp_event_stream_maps_deltas_tools_and_completion_without_raw_json_or_duplicates() {
+    let mut options = shell(
+        r#"cat <<'EOF'
+{"type":"session","id":"omp-session","version":3}
+{"type":"agent_start"}
+{"type":"turn_start"}
+{"type":"message_start","message":{"role":"user","content":[{"type":"text","text":"private prompt"}]}}
+{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","delta":"检查文件"}}
+{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"你好"}}
+{"type":"message_update","assistantMessageEvent":{"type":"text_end","content":"你好"}}
+{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"你好"}]}}
+{"type":"tool_execution_start","toolName":"read","toolCallId":"call-1","args":{"path":"README.md"}}
+{"type":"tool_execution_update","toolName":"read","partialResult":{"content":[{"type":"text","text":"file contents"}]}}
+{"type":"tool_execution_end","toolName":"read","isError":false}
+{"type":"tool_execution_start","toolName":"edit","toolCallId":"call-2"}
+{"type":"tool_execution_end","toolName":"edit","isError":true}
+{"type":"turn_end","message":{"role":"assistant","content":[{"type":"text","text":"你好"}]}}
+{"type":"agent_end","isTerminal":false,"messages":[]}
+EOF
+printf '%s' '{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"，完成"}}'
+printf '\n%s' '{"type":"agent_end","messages":[{"role":"assistant","content":[{"type":"text","text":"你好，完成"}]}]}'
+"#,
+    );
+    options.protocol = AgentProtocol::Structured;
+    let result = run(options).await;
+    assert_eq!(result.status, AgentRunStatus::Completed);
+    assert_eq!(result.text, "你好，完成");
+    assert_eq!(assistant_text(&result.events), "你好，完成");
+    assert!(
+        result
+            .events
+            .iter()
+            .any(|event| matches!(event, AgentEvent::Thinking { text } if text == "检查文件"))
+    );
+    assert!(
+        result
+            .events
+            .iter()
+            .any(|event| matches!(event, AgentEvent::ToolStarted { tool } if tool == "read"))
+    );
+    assert!(result.events.iter().any(
+        |event| matches!(event, AgentEvent::ToolFinished { tool, ok: true } if tool == "read")
+    ));
+    assert!(result.events.iter().any(
+        |event| matches!(event, AgentEvent::ToolFinished { tool, ok: false } if tool == "edit")
+    ));
+    assert!(
+        !result
+            .events
+            .iter()
+            .any(|event| matches!(event, AgentEvent::Status { text } if text.contains("fallback")))
+    );
+}
+
+#[tokio::test]
+async fn omp_terminal_error_is_not_reported_as_success() {
+    let mut options = shell(
+        r#"printf '%s' '{"type":"agent_end","messages":[{"role":"assistant","stopReason":"error","errorMessage":"provider unavailable","content":[]}]}'"#,
+    );
+    options.protocol = AgentProtocol::Structured;
+    let result = run(options).await;
+    assert_eq!(result.status, AgentRunStatus::Failed);
+    assert!(result.events.iter().any(|event| matches!(event, AgentEvent::Failed { message, .. } if message == "provider unavailable")));
+}
+
+#[tokio::test]
+async fn omp_final_snapshot_supplies_text_when_there_were_no_deltas() {
+    let mut options = shell(
+        r#"printf '%s' '{"type":"agent_end","messages":[{"role":"user","content":[{"type":"text","text":"question"}]},{"role":"assistant","content":[{"type":"thinking","thinking":"reasoning"},{"type":"text","text":"answer"}]}]}'"#,
+    );
+    options.protocol = AgentProtocol::Structured;
+    let result = run(options).await;
+    assert_eq!(result.text, "answer");
+}

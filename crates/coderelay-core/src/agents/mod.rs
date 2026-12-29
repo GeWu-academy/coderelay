@@ -1,7 +1,9 @@
 pub mod catalog;
 pub mod invocation;
 pub mod permissions;
+mod probe_config;
 pub mod probes;
+pub use probe_config::ModelProbeContext;
 pub mod types;
 
 pub use catalog::{

@@ -91,6 +91,77 @@ pub fn parse_structured_line(line: &str) -> Option<AgentEvent> {
     let kind = value.get("type")?.as_str()?;
 
     match kind {
+        // OMP emits incremental deltas and repeats their full snapshots at message_end.
+        // Only deltas contribute text; lifecycle snapshots must not become raw JSON.
+        "message_update" => {
+            let update = value.get("assistantMessageEvent")?;
+            match update.get("type")?.as_str()? {
+                "text_delta" => Some(AgentEvent::AssistantText {
+                    text: update.get("delta")?.as_str()?.to_owned(),
+                }),
+                "thinking_delta" => Some(AgentEvent::Thinking {
+                    text: update.get("delta")?.as_str()?.to_owned(),
+                }),
+                _ => Some(AgentEvent::Status {
+                    text: "message_update".to_owned(),
+                }),
+            }
+        }
+        "tool_execution_start" => Some(AgentEvent::ToolStarted {
+            tool: value.get("toolName")?.as_str()?.to_owned(),
+        }),
+        "tool_execution_end" => Some(AgentEvent::ToolFinished {
+            tool: value.get("toolName")?.as_str()?.to_owned(),
+            ok: value.get("isError").and_then(Value::as_bool) != Some(true),
+        }),
+        "agent_end" => {
+            if value.get("isTerminal").and_then(Value::as_bool) == Some(false) {
+                return Some(AgentEvent::Status {
+                    text: "agent_end".to_owned(),
+                });
+            }
+            let messages = value.get("messages")?.as_array()?;
+            let assistants: Vec<_> = messages
+                .iter()
+                .filter(|message| message.get("role").and_then(Value::as_str) == Some("assistant"))
+                .collect();
+            if let Some(last) = assistants.last()
+                && matches!(
+                    last.get("stopReason").and_then(Value::as_str),
+                    Some("error" | "aborted")
+                )
+            {
+                return Some(AgentEvent::Failed {
+                    message: text_value(last, &["errorMessage"])
+                        .unwrap_or_else(|| "OMP run failed".to_owned()),
+                    exit_code: None,
+                });
+            }
+            Some(AgentEvent::Completed {
+                text: assistants
+                    .iter()
+                    .filter_map(|message| message.get("content")?.as_array())
+                    .flatten()
+                    .filter(|block| block.get("type").and_then(Value::as_str) == Some("text"))
+                    .filter_map(|block| block.get("text")?.as_str())
+                    .collect(),
+                exit_code: None,
+            })
+        }
+        "session"
+        | "agent_start"
+        | "turn_start"
+        | "turn_end"
+        | "message_start"
+        | "message_end"
+        | "tool_execution_update"
+        | "tool_stream_update"
+        | "auto_compaction_start"
+        | "auto_compaction_end"
+        | "auto_retry_start"
+        | "auto_retry_end" => Some(AgentEvent::Status {
+            text: kind.to_owned(),
+        }),
         "thinking" | "reasoning" | "thought" | "thinking_delta" | "reasoning_delta" => {
             let text = text_value(
                 &value,

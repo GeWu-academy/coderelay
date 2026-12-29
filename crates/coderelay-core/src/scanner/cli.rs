@@ -469,7 +469,11 @@ fn scan_cli(
     );
     let candidates = to_local_candidates(host, &local, options);
 
-    let selected = candidates.first().cloned();
+    let selected = candidates
+        .iter()
+        .find(|candidate| candidate.version.is_some())
+        .or_else(|| candidates.first())
+        .cloned();
     let diagnostics = build_diagnostics(
         definition,
         options,

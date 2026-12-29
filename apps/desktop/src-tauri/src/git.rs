@@ -856,10 +856,9 @@ pub fn git_undo_last_commit(request: GitWorkspaceRequest) -> Result<GitActionRes
 #[tauri::command]
 pub fn git_discard_all(request: GitWorkspaceRequest) -> Result<GitActionResult, String> {
     let repo_root = require_git_repo_root(request.cwd)?;
-    if has_head_commit(&repo_root) {
-        if run_git(&repo_root, &["restore", "--worktree", "."]).is_err() {
-            run_git(&repo_root, &["checkout", "--", "."])?;
-        }
+    if has_head_commit(&repo_root) && run_git(&repo_root, &["restore", "--worktree", "."]).is_err()
+    {
+        run_git(&repo_root, &["checkout", "--", "."])?;
     }
     let clean_out = run_git(&repo_root, &["clean", "-fd"])?;
     Ok(GitActionResult {

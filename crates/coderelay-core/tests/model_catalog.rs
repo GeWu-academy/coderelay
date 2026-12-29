@@ -74,6 +74,8 @@ fn roots(home: &str) -> coderelay_core::agents::ModelProbeRoots {
         pi: PathBuf::from(format!("{home}/fixture-pi")),
         omp_root: PathBuf::from(format!("{home}/fixture-omp")),
         omp_agent: PathBuf::from(format!("{home}/fixture-omp/agent")),
+        codex_context: Default::default(),
+        claude_context: Default::default(),
     }
 }
 
@@ -344,4 +346,139 @@ fn failed_codex_probe_is_reported_with_a_reason() {
             .as_deref()
             .is_some_and(|reason| reason.contains("模型配置缺失"))
     );
+}
+
+#[test]
+fn hidden_default_is_never_reinserted_or_routed() {
+    let config = parse_config_yaml("defaultAgent: codex").unwrap();
+    for visible in [true, false] {
+        let models = if visible {
+            r#"{"models":[{"slug":"internal","visibility":"hide"},{"slug":"public","visibility":"list","display_name":"Visible"}]}"#
+        } else {
+            r#"{"models":[{"slug":"internal","visibility":"hide"}]}"#
+        };
+        let fs = FakeFileSystem::default()
+            .with_file("/home/fixture-codex/config.toml", "model='internal'")
+            .with_file("/home/fixture-codex/models_cache.json", models);
+        let catalog = probe_model_catalog(
+            &all_detected(AgentId::Codex),
+            &config,
+            &create_model_probes(roots("/home")),
+            &fs,
+        );
+        assert_eq!(catalog.options.len(), usize::from(visible));
+        if visible {
+            assert_eq!(catalog.options[0].label, "Visible");
+        }
+        assert!(
+            validate_explicit_target(&catalog, Some("codex"), Some("internal"), AgentId::Codex)
+                .is_err()
+        );
+        assert!(
+            to_route_candidates(&catalog, &config)
+                .iter()
+                .all(|route| route.model.as_deref() != Some("internal"))
+        );
+    }
+}
+
+#[test]
+fn codex_layers_resolve_model_and_catalog_independently() {
+    for (trust, args, expected) in [
+        ("untrusted", "--profile=review", "profile"),
+        ("trusted", "--profile=review", "nested"),
+        ("trusted", "--model=forced", "forced"),
+        ("trusted", "-cmodel=override", "override"),
+    ] {
+        let config =
+            parse_config_yaml(&format!("agents:\n  codex:\n    extraArgs: ['{args}']")).unwrap();
+        let fs = FakeFileSystem::default()
+            .with_file(
+                "/home/.codex/config.toml",
+                format!("model='base'\n[projects.'/repo']\ntrust_level='{trust}'"),
+            )
+            .with_file(
+                "/home/.codex/review.config.toml",
+                "model='profile'\nmodel_catalog_json='review.json'",
+            )
+            .with_file(
+                "/home/.codex/review.json",
+                r#"{"models":[{"slug":"profile","display_name":"Review"}]}"#,
+            )
+            .with_file("/repo/.git", "gitdir: /worktrees/repo")
+            .with_file(
+                "/repo/.codex/config.toml",
+                "model='root'\nmodel_catalog_json='project.json'",
+            )
+            .with_file(
+                "/repo/.codex/project.json",
+                r#"{"models":[{"slug":"nested","display_name":"Project"}]}"#,
+            )
+            .with_file("/repo/sub/.codex/config.toml", "model='nested'");
+        let roots = coderelay_core::ModelProbeRoots::from_config(
+            Path::new("/home"),
+            Path::new("/repo/sub"),
+            &BTreeMap::new(),
+            &config,
+        );
+        let catalog = probe_model_catalog(
+            &all_detected(AgentId::Codex),
+            &config,
+            &create_model_probes(roots),
+            &fs,
+        );
+        let native = catalog
+            .options
+            .iter()
+            .find(|m| m.is_native_default == Some(true))
+            .unwrap();
+        assert_eq!(native.model_id, expected);
+        let label = if trust == "trusted" {
+            "Project"
+        } else {
+            "Review"
+        };
+        assert!(catalog.options.iter().any(|m| m.label == label));
+    }
+}
+
+#[test]
+fn claude_settings_override_individual_keys_in_precedence_order() {
+    let config = parse_config_yaml("defaultAgent: claude").unwrap();
+    let mut fs = FakeFileSystem::default();
+    for (path, model) in [
+        ("/home/fixture-claude/settings.json", "user"),
+        ("/repo/.claude/settings.json", "project"),
+        ("/repo/.claude/settings.local.json", "local"),
+        ("/etc/claude-code/managed-settings.json", "managed"),
+    ] {
+        let mut roots = roots("/home");
+        roots.claude_context.cwd = Some("/repo".into());
+        roots.claude_context.platform = coderelay_core::host::Platform::Linux;
+        let mut settings = serde_json::json!({"model":model,"env":{"ANTHROPIC_DEFAULT_OPUS_MODEL":format!("{model}-opus")}});
+        if model == "user" {
+            settings["env"]["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = "haiku".into();
+        }
+        fs = fs.with_file(path, settings.to_string());
+        let catalog = probe_model_catalog(
+            &all_detected(AgentId::Claude),
+            &config,
+            &create_model_probes(roots),
+            &fs,
+        );
+        assert_eq!(catalog.options.len(), 3);
+        assert!(
+            catalog
+                .options
+                .iter()
+                .any(|m| m.model_id == model && m.is_native_default == Some(true))
+        );
+        assert!(catalog.options.iter().any(|m| m.model_id == "haiku"));
+        assert!(
+            catalog
+                .options
+                .iter()
+                .any(|m| m.model_id == format!("{model}-opus"))
+        );
+    }
 }

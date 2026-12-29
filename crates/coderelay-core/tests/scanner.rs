@@ -237,3 +237,44 @@ fn host_agent_markers_are_detected_from_environment() {
     );
     assert!(detect_host_agent(&BTreeMap::new()).is_none());
 }
+
+#[test]
+fn failed_version_probe_does_not_shadow_a_healthy_installation() {
+    let first = "C:\\old\\codex.exe";
+    let second = "C:\\healthy\\codex.exe";
+    let options = windows_options("C:\\fixture-home", &[("PATH", "C:\\old;C:\\healthy")]);
+    let host = FakeHost::default()
+        .with_executable(first)
+        .with_executable(second)
+        .with_output("where codex", &format!("{first}\r\n{second}\r\n"))
+        .with_output(&format!("{second} --version"), "codex-cli 1.2.3\n");
+    let detected = scan_coding_clis(&host, &options);
+    let codex = &detected[0];
+    assert_eq!(codex.path, second);
+    assert_eq!(codex.version.as_deref(), Some("codex-cli 1.2.3"));
+    assert_eq!(codex.candidates.len(), 2);
+    assert_eq!(codex.candidates[0].path, first);
+    assert_eq!(codex.candidates[0].version, None);
+}
+
+#[test]
+fn all_failed_version_probes_keep_the_first_executable_with_a_warning() {
+    let first = r"C:\old\codex.exe";
+    let second = r"C:\other\codex.exe";
+    let host = FakeHost::default()
+        .with_executable(first)
+        .with_executable(second)
+        .with_output("where codex", &format!("{first}\r\n{second}\r\n"));
+    let options = windows_options(r"C:\fixture-home", &[("PATH", r"C:\old;C:\other")]);
+    let detected = scan_coding_clis(&host, &options);
+    let codex = &detected[0];
+    assert!(codex.available);
+    assert_eq!(codex.path, first);
+    assert_eq!(codex.version, None);
+    assert!(
+        codex
+            .diagnostics
+            .iter()
+            .any(|entry| entry.level == DiagnosticLevel::Warn)
+    );
+}

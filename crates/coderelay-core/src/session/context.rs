@@ -1,5 +1,6 @@
 use crate::session::types::SessionTurn;
 
+const MAX_TURN_PROMPT_CHARS: usize = 1_500;
 const MAX_TURN_OUTPUT_CHARS: usize = 1_500;
 const MAX_TOTAL_CONTEXT_CHARS: usize = 8_000;
 
@@ -33,10 +34,21 @@ pub fn build_prompt_with_context(turns: &[SessionTurn], prompt: &str) -> String 
         } else {
             output
         };
+        let history_prompt = if turn.prompt.chars().count() > MAX_TURN_PROMPT_CHARS {
+            format!(
+                "{}…",
+                turn.prompt
+                    .chars()
+                    .take(MAX_TURN_PROMPT_CHARS)
+                    .collect::<String>()
+            )
+        } else {
+            turn.prompt.clone()
+        };
         let ordinal = index + 1;
         let block = format!(
             "[#{ordinal}] 用户:\n{}\n[#{ordinal}] {} 输出:\n{}",
-            turn.prompt, turn.cli_id, output
+            history_prompt, turn.cli_id, output
         );
         let block_length = block.chars().count();
         if total + block_length > MAX_TOTAL_CONTEXT_CHARS {
