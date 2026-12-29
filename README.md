@@ -36,7 +36,6 @@
 - [使用指南](#使用指南)
   - [CLI 任务路由模式（run）](#cli-任务路由模式run)
   - [环境与规则诊断（doctor / agents / models）](#环境与规则诊断doctor--agents--models)
-  - [旧 Bun TUI（迁移兼容）](#旧-bun-tui迁移兼容)
 - [决策模式（Routing Modes）](#决策模式routing-modes)
 - [配置说明](#配置说明)
 - [架构设计](#架构设计)
@@ -139,7 +138,7 @@ cargo run -p coderelay-cli -- agents --json
 cargo run -p coderelay-cli -- doctor --json
 ```
 
-> npm 包中的 `coderelay`/`cr` 命令仍指向旧 Bun 实现，作为迁移期的回退入口；新的原生 CLI 通过 Cargo 安装。
+> 旧 Bun CLI/TUI 已移除，请通过 Cargo 安装原生 Rust CLI。
 
 ### 源码运行
 
@@ -153,9 +152,6 @@ bun run dev
 
 # Rust CLI
 bun run cli agents --json
-
-# 旧 Bun CLI/TUI（迁移兼容，默认不再作为主入口）
-bun run legacy:dev
 ```
 
 ---
@@ -177,7 +173,7 @@ coderelay run -m codex:gpt-5-codex "优化 SQL 查询性能"
 # 附带上下文信号，帮助路由引擎精确评分
 coderelay run \
   --lang typescript \
-  --file src/router/scorer.ts \
+  --file crates/coderelay-core/src/router/scorer.rs \
   --strength long-context \
   --strength reasoning \
   "解析大型 AST 树并提取所有循环依赖"
@@ -230,16 +226,6 @@ coderelay favorite claude
 # 清除偏好
 coderelay favorite clear
 ```
-
-### 旧 Bun TUI（迁移兼容）
-
-旧 Ink TUI 仍保留一个迁移版本，用于对照和回退，但不再新增功能：
-
-```bash
-bun run legacy:dev
-```
-
-新功能应进入 Rust CLI 或 Tauri 桌面端。
 
 ---
 
@@ -340,7 +326,6 @@ coderelay/
 │   ├── coderelay-core/      # 扫描、路由、执行、SQLite 会话等核心实现
 │   ├── coderelay-protocol/  # 版本化 NDJSON 协议类型（CLI / 桌面共用）
 │   └── coderelay-cli/       # Rust CLI（run / agents / models / doctor / favorite）
-├── src/                     # 旧 Bun CLI/TUI（迁移兼容，不再新增功能）
 ├── docs/                    # 架构与设计文档
 ├── assets/                  # Logo、产品图与架构图
 └── .github/workflows/       # ci / desktop-build / release
@@ -372,12 +357,6 @@ bun test
 bun run typecheck
 bun run desktop:typecheck
 bun run --cwd apps/desktop build
-```
-
-旧 Bun TUI 仍可运行：
-
-```bash
-bun run legacy:dev
 ```
 
 ---

@@ -73,7 +73,7 @@ jobs:
       - name: Root typecheck
         run: bun run typecheck
 
-      - name: Root compatibility tests
+      - name: Desktop frontend tests
         run: bun test
 
       - name: Desktop typecheck

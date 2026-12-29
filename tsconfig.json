@@ -27,6 +27,6 @@
     "noUnusedParameters": false,
     "noPropertyAccessFromIndexSignature": false
   },
-  "include": ["index.ts", "src", "tests", "scripts"],
+  "include": ["scripts"],
   "exclude": ["apps/desktop", "node_modules", "target"]
 }
