@@ -50,3 +50,4 @@ apps/desktop/src-tauri/gen/
 # Keep implementation plans visible despite docs/* being ignored
 !docs/plans/
 !docs/plans/**
+docs/*

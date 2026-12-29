@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
+use super::probe_config::{ModelProbeContext, claude_model_config, codex_model_config};
 use crate::agent::AgentId;
 use crate::agents::types::{ProbeResult, ProbedModel, capabilities_for};
 use crate::config::Config;
@@ -19,6 +20,8 @@ pub struct ModelProbeRoots {
     pub pi: PathBuf,
     pub omp_root: PathBuf,
     pub omp_agent: PathBuf,
+    pub codex_context: ModelProbeContext,
+    pub claude_context: ModelProbeContext,
 }
 
 fn configured_path(home: &Path, value: Option<&String>, fallback: PathBuf) -> PathBuf {
@@ -51,6 +54,7 @@ fn env_for_agent<'a>(
 impl ModelProbeRoots {
     pub fn from_config(
         home: &Path,
+        cwd: &Path,
         environment: &BTreeMap<String, String>,
         config: &Config,
     ) -> Self {
@@ -83,6 +87,32 @@ impl ModelProbeRoots {
             pi,
             omp_root,
             omp_agent,
+            codex_context: ModelProbeContext {
+                cwd: Some(cwd.to_path_buf()),
+                extra_args: config
+                    .agents
+                    .get(&AgentId::Codex)
+                    .map(|agent| agent.extra_args.clone())
+                    .unwrap_or_default(),
+
+                ..ModelProbeContext::default()
+            },
+            claude_context: ModelProbeContext {
+                cwd: Some(cwd.to_path_buf()),
+                extra_args: config
+                    .agents
+                    .get(&AgentId::Claude)
+                    .map(|agent| agent.extra_args.clone())
+                    .unwrap_or_default(),
+                environment: claude_env
+                    .into_iter()
+                    .filter(|(key, _)| {
+                        key.starts_with("ANTHROPIC_") && key.ends_with("MODEL")
+                            || key == "CLAUDE_CODE_SUBAGENT_MODEL"
+                    })
+                    .collect(),
+                ..ModelProbeContext::default()
+            },
         }
     }
 }
@@ -100,31 +130,19 @@ fn string(value: &Value) -> Option<String> {
     value.as_str().map(str::to_owned)
 }
 
-fn toml_string(text: &str, key: &str) -> Option<String> {
-    let parsed: toml::Value = toml::from_str(text).ok()?;
-    parsed.as_table()?.get(key)?.as_str().map(str::to_owned)
-}
-
 pub struct CodexModelProbe {
     pub config_dir: PathBuf,
+    pub context: ModelProbeContext,
 }
 
 impl ModelProbe for CodexModelProbe {
     fn probe(&self, fs: &dyn FileSystem) -> ProbeResult {
-        let config_file = self.config_dir.join("config.toml");
-        let config_text = fs.read_to_string(&config_file).ok().unwrap_or_default();
-        let default_id = toml_string(&config_text, "model");
-        let configured_catalog = toml_string(&config_text, "model_catalog_json");
-
-        let mut candidate_files = Vec::new();
-        if let Some(catalog) = configured_catalog.filter(|value| !value.trim().is_empty()) {
-            let path = Path::new(&catalog);
-            candidate_files.push(if path.is_absolute() {
-                path.to_path_buf()
-            } else {
-                self.config_dir.join(path)
-            });
-        }
+        let config = match codex_model_config(fs, &self.config_dir, &self.context) {
+            Ok(config) => config,
+            Err(reason) => return ProbeResult::fail(reason),
+        };
+        let default_id = config.model;
+        let mut candidate_files: Vec<PathBuf> = config.catalog.into_iter().collect();
         candidate_files.push(self.config_dir.join("models_cache.json"));
         candidate_files.push(self.config_dir.join("cc-switch-model-catalog.json"));
 
@@ -158,12 +176,20 @@ impl ModelProbe for CodexModelProbe {
             ));
         };
 
+        let hidden_ids: BTreeSet<&str> = raw_models
+            .iter()
+            .filter(|entry| entry.get("visibility").and_then(Value::as_str) == Some("hide"))
+            .filter_map(|entry| entry.get("slug")?.as_str().map(str::trim))
+            .collect();
+        // A configured default must not reintroduce a model explicitly hidden by the catalog.
+        let default_id = default_id.filter(|id| !hidden_ids.contains(id.as_str()));
+
         let mut models: Vec<ProbedModel> = raw_models
             .iter()
             .filter_map(|entry| {
                 let entry = entry.as_object()?;
                 let id = entry.get("slug")?.as_str()?.trim();
-                if id.is_empty() {
+                if id.is_empty() || hidden_ids.contains(id) {
                     return None;
                 }
                 Some(ProbedModel {
@@ -215,16 +241,15 @@ impl ModelProbe for CodexModelProbe {
 
 pub struct ClaudeModelProbe {
     pub config_dir: PathBuf,
+    pub context: ModelProbeContext,
 }
 
 impl ModelProbe for ClaudeModelProbe {
     fn probe(&self, fs: &dyn FileSystem) -> ProbeResult {
         let settings_file = self.config_dir.join("settings.json");
-        let value = match read_json(fs, &settings_file) {
+        let value = match claude_model_config(fs, &self.config_dir, &self.context) {
             Ok(value) => value,
-            Err(_) => {
-                return ProbeResult::fail(format!("claude 配置缺失：{}", settings_file.display()));
-            }
+            Err(reason) => return ProbeResult::fail(reason),
         };
         let Some(root) = record(&value) else {
             return ProbeResult::fail(format!("claude 配置格式非法：{}", settings_file.display()));
@@ -535,12 +560,14 @@ pub fn create_model_probes(roots: ModelProbeRoots) -> ModelProbeRegistry {
             AgentId::Codex,
             Box::new(CodexModelProbe {
                 config_dir: roots.codex,
+                context: roots.codex_context,
             }) as Box<dyn ModelProbe>,
         ),
         (
             AgentId::Claude,
             Box::new(ClaudeModelProbe {
                 config_dir: roots.claude,
+                context: roots.claude_context,
             }),
         ),
         (
@@ -556,19 +583,4 @@ pub fn create_model_probes(roots: ModelProbeRoots) -> ModelProbeRegistry {
             }),
         ),
     ])
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn toml_probe_reads_top_level_model_keys() {
-        let text = "model = \"gpt-5\"\nmodel_catalog_json = \"models_cache.json\"\n";
-        assert_eq!(toml_string(text, "model").as_deref(), Some("gpt-5"));
-        assert_eq!(
-            toml_string(text, "model_catalog_json").as_deref(),
-            Some("models_cache.json")
-        );
-    }
 }

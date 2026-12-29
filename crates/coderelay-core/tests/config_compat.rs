@@ -205,11 +205,23 @@ fn disabled_default_agent_is_rejected_only_when_another_agent_is_enabled() {
     .expect_err("disabled default with another enabled agent must fail");
     assert!(mixed.to_string().contains("is disabled"));
 
-    let all_disabled = parse_config_yaml(
-        "defaultAgent: codex\nagents:\n  codex:\n    enabled: false\n  claude:\n    enabled: false\n",
-    )
-    .expect("all agents disabled is a legal state");
-    assert!(!all_disabled.agents[&AgentId::Codex].enabled);
+    let implicit_enabled =
+        parse_config_yaml("defaultAgent: codex\nagents:\n  codex:\n    enabled: false\n")
+            .expect_err("omitted agents are enabled");
+    assert!(implicit_enabled.to_string().contains("is disabled"));
+
+    let mut all_disabled = coderelay_core::Config::default();
+    for id in coderelay_core::agent::agent_ids() {
+        all_disabled.agents.entry(id).or_default().enabled = false;
+    }
+    all_disabled
+        .validate()
+        .expect("all agents explicitly disabled is legal");
+    all_disabled.agents.remove(&AgentId::Pi);
+    assert!(
+        all_disabled.validate().is_err(),
+        "an omitted agent is enabled"
+    );
 }
 
 #[test]

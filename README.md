@@ -1,423 +1,158 @@
 <p align="center">
-  <img src="assets/logo.png" alt="coderelay logo" width="260" />
+  <img src="assets/logo.png" alt="coderelay" width="120" />
 </p>
 
 <h1 align="center">coderelay</h1>
 
 <p align="center">
-  <strong>A desktop-first local control plane for coding agents.</strong><br>          
-  发现本机 Agent，比较模型与能力，选择最合适的执行者，并保留可续跑的共享上下文。
+  在一个桌面工作区里使用 Claude Code、Codex、Pi 和 OMP。<br>
+  发送前预览由谁执行，完成后查看代码改动，下一轮可以换一个 Agent 接着做。
 </p>
 
 <p align="center">
-  <a href="package.json"><img src="https://img.shields.io/github/package-json/v/GeWu-academy/coderelay?color=blue&style=flat-square" alt="version" /></a>
-  <a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/core-Rust-dea584.svg?style=flat-square" alt="Rust" /></a>
-  <a href="https://tauri.app"><img src="https://img.shields.io/badge/desktop-Tauri%202-24c8db.svg?style=flat-square" alt="Tauri" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green.svg?style=flat-square" alt="license" /></a>
-  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey.svg?style=flat-square" alt="platform" />
+  <a href="https://github.com/GeWu-academy/coderelay/releases">下载安装</a> ·
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#路由模式">路由模式</a> ·
+  <a href="#项目配置">项目配置</a> ·
+  <a href="#本地开发">本地开发</a>
 </p>
 
 <p align="center">
-  <img src="assets/product-hero.png" alt="coderelay 产品图：cr 命令经 coderelay 路由到 claude、codex、pi、omp 等本机编码 Agent" width="760" />
+  <img src="assets/product-hero.png" alt="桌面端提交任务后，coderelay 从四个本机 Agent 中选择一个执行。图中选中的是 Codex。" width="860" />
 </p>
-
----
-
-## 目录
-
-- [为什么需要 coderelay](#为什么需要-coderelay)
-- [核心特性](#核心特性)
-- [支持的 Agent 矩阵](#支持的-agent-矩阵)
-- [桌面端功能](#桌面端功能)
-- [快速开始](#快速开始)
-  - [桌面端](#桌面端)
-  - [Rust CLI](#rust-cli)
-  - [TypeScript SDK](#typescript-sdk)
-  - [源码运行](#源码运行)
-- [使用指南](#使用指南)
-  - [CLI 任务路由模式（run）](#cli-任务路由模式run)
-  - [环境与规则诊断（doctor / agents / models）](#环境与规则诊断doctor--agents--models)
-  - [旧 Bun TUI（迁移兼容）](#旧-bun-tui迁移兼容)
-- [决策模式（Routing Modes）](#决策模式routing-modes)
-- [配置说明](#配置说明)
-- [架构设计](#架构设计)
-- [项目结构](#项目结构)
-- [本地开发](#本地开发)
-- [开源协议](#开源协议)
-
----
-
-## 为什么需要 coderelay
-
-当前开发者终端里通常同时安装了多个 Coding Agent：
-
-- **Claude Code**：擅长复杂架构推理、长上下文理解与大型重构。
-- **Codex CLI**：擅长工具链调用、标准代码补全与紧凑指令执行。
-- **pi / omp**：适合特定轻量任务或垂直模型场景。
-
-**痛点**：每次切换任务都要手动寻找命令、适配命令行参数、人肉权衡模型成本与上下文窗口。
-
-**解决方案**：`coderelay` 是一个桌面优先的本地 Agent 控制平面。Tauri 桌面端、Rust CLI 和 TypeScript SDK 共享同一套 Rust Core，完成 Agent 扫描、模型探测、路由、执行、取消和 SQLite 会话记录。CLI 保留给自动化、诊断和高级用户，不再作为产品主入口。
-
----
-
-## 核心特性
-
-- 🖥️ **Tauri 2 桌面端**：工作区扫描、Agent 状态、模型选择、路由预览、流式输出、取消和会话历史。
-- 🦀 **单一 Rust Core**：桌面端与 CLI 直接链接同一套扫描、路由、执行和 SQLite 实现。
-- 🔍 **环境自动发现**：跨平台检测 PATH、npm/Bun/Homebrew 等安装来源，并探测版本与模型目录。
-- 🎯 **三模智能路由**：`local` 规则与评分、`manual` 显式指定、`jev` 远程决策。
-- 💾 **跨 CLI 会话**：桌面端自动写入 SQLite；续跑会话时把历史上下文安全注入下一位 Agent。
-- 🎨 **个性化外观**：主题预设、浅色/深色切换，支持上传本地图片作为自定义背景并调节不透明度。
-- 🧰 **自动化 CLI**：`run / agents / models / doctor / favorite`，适合脚本、CI 和排障。
-- 🔌 **TypeScript SDK**：通过版本化 NDJSON stdio 协议调用本地 host，支持类型化请求和流式事件。
-- 🛡️ **受控执行**：前端只能提交领域请求，不能传任意 shell 或 argv；取消会回收整个进程组。
-
----
-
-## 支持的 Agent 矩阵
-
-`coderelay` 通过专属与通用适配器统一抽象各 CLI 的调用范式：
-
-| Agent | CLI 命令 | 适配机制 | 说明 |
-|---|---|---|---|
-| **Claude Code** | `claude` | 专属适配器 | 自动注入 `--dangerously-skip-permissions`、模型切换参数与上下文提示 |
-| **Codex CLI** | `codex` | 专属适配器 | 支持 `--model`、`--context-window` 及配置级额外参数 |
-| **Pi** | `pi` | 通用适配器 | 参数按标准约定传递，自动版本探针 |
-| **OMP** | `omp` | 通用适配器 | 参数按标准约定传递，自动版本探针 |
-
-> 提示：运行 `coderelay agents` 可即时查看本机安装与适配状态。
-
----
-
-## 桌面端功能
-
-桌面端（`apps/desktop`，Tauri 2 + React）是 coderelay 的主入口：
-
-| 模块 | 说明 |
-|---|---|
-| **工作区** | 通过系统对话框选择目录，下拉列表合并展示最近使用的工作区，切换后自动重新扫描 Agent 与模型。 |
-| **对话视图** | 输入任务后实时预览路由结果（Agent / 模型），流式展示输出，支持随时取消。 |
-| **会话历史** | 侧边栏按工作区列出历史会话，可展开/收起；续跑时把历史上下文注入下一位 Agent，实现跨 CLI 接力。 |
-| **Agent 与模型** | 展示各 Agent 的安装状态、版本、来源与探测到的模型目录，可手动指定模型或设置偏好 Agent。 |
-| **API Key 管理** | 在设置页保存 `TYPESAFE_API_KEY`（用于 Jev 模式），密钥存于本机 SQLite。 |
-| **配置视图** | 查看并校验当前生效的配置与路由规则。 |
-| **主题与背景** | 主题预设、浅色/深色模式，自定义背景图及不透明度，设置会持久化保存。 |
-
----
 
 ## 快速开始
 
-当前主入口是 Tauri 桌面应用。Rust CLI 和 TypeScript SDK 与桌面端共享同一核心实现。
+1. 从 [GitHub Releases](https://github.com/GeWu-academy/coderelay/releases) 下载适合系统的安装包。macOS 选择 DMG，Windows 选择 NSIS 安装包。
+2. 在本机安装并登录至少一个编码 Agent。确认能在终端直接启动对应命令，再打开 CodeRelay。
 
-### 桌面端
+   | Agent | 用于检测安装的命令 |
+   | --- | --- |
+   | Claude Code | `claude --version` |
+   | Codex | `codex --version` |
+   | Pi | `pi --version` |
+   | OMP | `omp --version` |
 
-从 GitHub Release 下载 macOS DMG 或 Windows NSIS 安装包。
+3. 点击 **选择工作区**，打开项目根目录。应用会扫描可用的 Agent 和模型。
+4. 在输入框选择本地路由，输入下面的任务。发送前检查路由预览和权限等级。如果所选 Agent 支持只读权限，首次体验可选择只读。
 
-macOS 构建目前为未签名版本；仅对可信来源执行本地临时签名：
+   > 请阅读这个项目的 README 和构建配置，列出启动项目和运行测试的命令，并标注每条命令的出处。不要修改文件。
 
-```bash
-xattr -dr com.apple.quarantine /Applications/CodeRelay.app
-codesign --force --deep --sign - /Applications/CodeRelay.app
-codesign --verify --deep --strict --verbose=2 /Applications/CodeRelay.app
-open /Applications/CodeRelay.app
-```
+5. 在对话中查看实时输出。任务完成后，可以在同一会话追问，也可以切换 Agent 继续。
 
-### Rust CLI
+## 在同一会话里接力
 
-桌面与 CLI 共享 Rust Core。推荐通过 Cargo 安装：
+例如，定位一个偶发失败的测试时，可以把调查和修复分成两轮。
 
-```bash
-cargo install --path crates/coderelay-cli --locked
-coderelay agents
-coderelay doctor
-coderelay run "修复登录鉴权竞态问题"
-```
+- **第一轮**，选择 Claude Code，输入「分析这个测试偶发失败的原因，给出复现步骤和相关文件，先不要改代码。」
+- **第二轮**，留在原会话，切换到 Codex，输入「按上面的步骤复现问题，做最小修复，再运行相关测试，列出实际执行的命令和结果。」
 
-从仓库运行：
+切换 Agent 时，coderelay 会把历史上下文提供给接手的 Agent。打开 **源码** 查看 Git 差异，核对修改是否符合预期。下次打开项目时，从 **会话** 找到这次对话即可继续。
 
-```bash
-cargo run -p coderelay-cli -- agents --json
-cargo run -p coderelay-cli -- doctor --json
-```
+## 路由模式
 
-> npm 包中的 `coderelay`/`cr` 命令仍指向旧 Bun 实现，作为迁移期的回退入口；新的原生 CLI 通过 Cargo 安装。
+在输入框的路由菜单中选择模式。只安装了一个 Agent 时，可以直接手动选择它。
 
-### TypeScript SDK
+| 模式 | 如何选择执行者 | 适用场景 |
+| --- | --- | --- |
+| 本地 `local` | 在本机根据项目规则、模型能力和成本等信息选择候选项 | 希望同类任务按固定规则分配 |
+| 手动 `manual` | 由你指定 Agent 和模型 | 已确定执行者，或想让另一个 Agent 复核 |
+| 智能 `jev` | 将任务描述和候选信息发送到 TypeSafe，由远程服务选择 | 任务难以用关键词归类 |
 
-```bash
-bun add @alkaidstart/coderelay-sdk
-```
+使用 Jev 前，在侧栏 **密钥** 中填写并保存 TypeSafe API Key。密钥保存在本机 SQLite 中，可在同一页面清除。
 
-```ts
-import { CoderelayClient } from "@alkaidstart/coderelay-sdk";
+> 本地路由只表示选择执行者的过程在本机完成。执行任务时，所选 Agent 仍可能访问远程模型服务。切换 Agent 前，请确认历史对话适合交给新的服务处理。
 
-const client = new CoderelayClient();
-const discovery = await client.discoverAgents({ cwd: process.cwd() });
-const run = await client.run({
-  workspace: { cwd: process.cwd() },
-  request: { prompt: "Fix the failing tests" },
-});
+## 桌面工作区
 
-for await (const event of run) {
-  if (event.kind === "assistant_text") {
-    process.stdout.write(event.text);
-  }
-}
+| 侧栏入口 | 可以做什么 |
+| --- | --- |
+| 工作区 | 切换项目，预览路由，选择模型和权限等级，查看输出或取消任务 |
+| 文件 | 浏览项目目录，查看任务涉及的文件 |
+| 源码 | 查看 Git 工作区状态和文件差异 |
+| 会话 | 按工作区查找历史对话，继续上次的任务 |
+| 统计 | 按 Agent 或模型查看使用情况，了解每日对话活跃度 |
+| 密钥 | 保存或清除 TypeSafe API Key |
+| 设置 | 查看配置，调整主题、背景图和透明度 |
 
-const result = await run.completed;
-await client.close();
-```
+## 项目配置
 
-SDK 默认启动 `coderelay sdk`，通过版本化 NDJSON stdio 通信。
+首次使用可以沿用默认配置。需要让团队按相同规则分配任务时，在项目根目录创建 `.coderelay/config.yaml`。
 
-### 源码运行
-
-```bash
-git clone https://github.com/GeWu-academy/coderelay.git
-cd coderelay
-bun install
-
-# 默认开发入口：Tauri 桌面端
-bun run dev
-
-# Rust CLI
-bun run cli agents --json
-
-# 旧 Bun CLI/TUI（迁移兼容，默认不再作为主入口）
-bun run legacy:dev
-```
-
----
-
-## 使用指南
-
-### CLI 任务路由模式（run）
-
-```bash
-# 智能走完整规则与评分路由
-coderelay run "重构 router 模块的评分逻辑，补齐 TypeScript 类型"
-
-# 显式使用 Claude Code 跳过自动路由
-coderelay run -a claude "执行全量单元测试并修复所有报错"
-
-# 显式指定模型
-coderelay run -m codex:gpt-5-codex "优化 SQL 查询性能"
-
-# 附带上下文信号，帮助路由引擎精确评分
-coderelay run \
-  --lang typescript \
-  --file src/router/scorer.ts \
-  --strength long-context \
-  --strength reasoning \
-  "解析大型 AST 树并提取所有循环依赖"
-```
-
-#### `run` 命令参数速查
-
-| 选项 | 简写 | 类型 | 说明 |
-|---|---|---|---|
-| `--mode <mode>` | `-M` | `local` \| `manual` \| `jev` | 决策模式（默认 `local`） |
-| `--agent <id>` | `-a` | string | 显式指定目标 Agent（跳过路由计算） |
-| `--model <model>` | `-m` | string | 显式指定目标模型或 `agent:model` |
-| `--cwd <path>` | `-C` | string | 指定扫描与执行的工作目录 |
-| `--config <path>` | `-c` | string | 指定自定义配置文件路径 |
-| `--file <path>` | - | string[] | 任务相关文件路径（可多次传入，供规则匹配） |
-| `--lang <language>` | - | string | 代码语言标识（如 `typescript`、`go`） |
-| `--strength <type>` | - | string[] | 期望能力：`coding`、`reasoning`、`long-context`、`tool-use`、`fast`、`cheap`、`creative`、`multimodal` |
-| `--context-size <tokens>` | - | number | 预估上下文 Token 规模，参与评分模型加权 |
-| `--timeout <ms>` | - | number | 超时守护：超时后自动中止目标 Agent 进程 |
-
-### 环境与规则诊断（doctor / agents / models）
-
-```bash
-# 全面诊断：配置文件、路由规则、Agent 安装和模型探测
-coderelay doctor
-
-# 查看 Agent 安装状态、版本、运行来源和候选路径
-coderelay agents
-
-# 查看本机实际探测到的模型目录
-coderelay models
-
-# 机器可读输出
-coderelay agents --json
-coderelay models --json
-coderelay doctor --json
-```
-
-### 初始化偏好管理（favorite）
-
-设置日常最习惯的默认初始 Agent，配置将保存在本地 SQLite 数据库中：
-
-```bash
-# 查看当前偏好
-coderelay favorite
-
-# 设置 Claude Code 为偏好
-coderelay favorite claude
-
-# 清除偏好
-coderelay favorite clear
-```
-
-### 旧 Bun TUI（迁移兼容）
-
-旧 Ink TUI 仍保留一个迁移版本，用于对照和回退，但不再新增功能：
-
-```bash
-bun run legacy:dev
-```
-
-新功能应进入 Rust CLI、Tauri 桌面端或 SDK。
-
----
-
-## 决策模式（Routing Modes）
-
-| 模式 | 标志 | 机制说明 | 适用场景 |
-|---|---|---|---|
-| **Local 模式** | `-M local` | **规则优先 + 评分兜底**。<br>按优先级匹配配置中的关键词、正则、语言与文件，无匹配时按 Agent 能力模型与 Token 成本加权计算。 | 日常开发、私密环境、无外部网络调用依赖。 |
-| **Jev 模式** | `-M jev` | **AI 意图路由**。<br>调用 Typesafe SystemOne API（`jev-latest` 模型），结合本地安装候选列表与任务意图做出智能决策。 | 复杂模糊意图、需要高阶语义分析的任务分发。 |
-| **Manual 模式** | `-M manual` | **直接穿透**。<br>直接校验指定的 Agent 与模型可用性，跳过所有路由算法。 | 确定只想用某一个 CLI 时的精准分发。 |
-
-> **启用 Jev 模式**：在桌面版设置页填写 `TYPESAFE_API_KEY`，密钥会保存到本机 SQLite，后续无需再配置环境变量：
-> ```text
-> 设置 → TypeSafe API Key → 保存密钥
-> ```
-> 为兼容已有安装，环境变量和本地配置文件中的 `TYPESAFE_API_KEY` 仍会作为兜底读取。
-
----
-
-## 配置说明
-
-`coderelay` 会从当前工作目录向上自动递归查找 `.coderelay/config.yaml`（或 `.yml`、`coderelay.config.yaml`）。
-
-所有配置项均有内置默认值且经过 Zod 强类型校验。
+例如，团队已安装 Codex 和 Claude Code，希望把包含「架构评审」的请求交给 Claude Code，其余任务由本地评分选择，可以使用以下配置。
 
 ```yaml
 version: 1
-defaultAgent: codex                  # 无法命中特定规则时的兜底 Agent
-defaultModel: codex:gpt-5-codex      # 兜底默认模型
-
-# Agent 自定义配置
+defaultAgent: codex
 agents:
-  claude:
-    enabled: true
-    command: /usr/local/bin/claude   # 可选：显式重写二进制文件绝对路径
-    extraArgs: ["--dangerously-skip-permissions"]
-    env: {}
   codex:
     enabled: true
-    models:
-      - id: gpt-5-codex
-        label: GPT-5 Codex
-        strengths: [coding, tool-use]
-        cost: 3                      # 成本等级：1 (极低) ~ 5 (极高)
-        default: true
-
-# 路由规则与权重
+  claude:
+    enabled: true
 routing:
-  strategy: hybrid                   # hybrid (规则+评分) | rules | score
+  mode: local
+  strategy: hybrid
   rules:
-    - name: 深度重构与长文本任务
-      priority: 10                   # 优先级数值越大越优先匹配
+    - name: 架构评审
+      priority: 10
       when:
-        minPromptLength: 2000
-        keywords: ["refactor", "重构", "架构"]
+        keywords: ["架构评审"]
       use:
         agent: claude
-      score: 25                      # 命中时为候选目标增加的分值
-
-    - name: 前端样式与简单脚本
-      priority: 5
-      when:
-        languages: ["css", "html", "bash"]
-      use:
-        agent: pi
-      score: 15
-
-  # 评分权重调整
-  weights:
-    strength: 1.0                    # 每命中一项 strength 标签的分值
-    rule: 1.0                        # 规则 score 的放大乘数
-    default: 2.0                     # 默认 agent/model 的加权基础分
-    cost: 0.5                        # 成本惩罚系数（cost 越高扣分越多）
-    context: 1.0                     # 大请求匹配 long-context 能力的奖励分
 ```
 
----
+重新打开工作区，选择本地模式，输入「请做一次架构评审，重点检查模块依赖」。发送前查看预览，确认是否选中了 Claude Code。
 
-## 架构设计
+**配置查找顺序**
 
-`coderelay` 遵循清晰的单向数据流与分层管道架构：
+从工作区目录逐级向上查找，在每一级依次检查以下文件，找到第一份就停止。
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/architecture-dark.png">
-  <img src="assets/architecture-light.png" alt="coderelay 架构：CLI 入口经配置加载与环境扫描进入路由决策，再由适配器与进程启动器调用已安装的编码 Agent CLI">
-</picture>
+1. `.coderelay/config.yaml`
+2. `.coderelay/config.yml`
+3. `coderelay.config.yaml`
+4. `coderelay.config.yml`
 
-> 💡 **交互式架构图**：在浏览器中打开 [assets/architecture.html](assets/architecture.html)，可在线缩放、按节点筛选依赖、追踪调用链及切换暗黑/浅色主题。
+如果没有找到项目配置，再查找全局配置，默认位于 `~/.coderelay/config.yaml` 或 `~/.coderelay/config.yml`。字段定义和校验逻辑见 [Rust 配置模块](crates/coderelay-core/src/config.rs)。
 
----
+## 常见问题
 
-## 项目结构
+**终端能启动 Agent，桌面端却找不到？**
 
-```text
-coderelay/
-├── apps/desktop/            # Tauri 2 桌面端（React 前端 + src-tauri Rust 后端）
-├── crates/
-│   ├── coderelay-core/      # 扫描、路由、执行、SQLite 会话等核心实现
-│   ├── coderelay-protocol/  # 版本化 NDJSON 协议类型（CLI / SDK / 桌面共用）
-│   └── coderelay-cli/       # Rust CLI（run / agents / models / doctor / favorite / sdk）
-├── packages/sdk-ts/         # TypeScript SDK（@alkaidstart/coderelay-sdk）
-├── src/                     # 旧 Bun CLI/TUI（迁移兼容，不再新增功能）
-├── docs/                    # 架构与设计文档
-├── assets/                  # Logo、产品图与架构图
-└── .github/workflows/       # ci / desktop-build / release
-```
+先确认上表中的版本命令能正常输出。桌面应用和终端可能使用不同的 PATH。可以在项目配置中将对应的 `agents.<id>.command` 设为可执行文件的绝对路径，然后重新打开工作区。机器专属路径建议放在个人配置中。
 
----
+**为什么选中了预期的 Agent，任务仍然失败？**
+
+版本检测只确认程序可启动。请在同一项目目录中直接打开该 Agent，检查登录状态和模型访问权限。如果任务需要修改文件，再核对输入框中的权限等级。
+
+**为什么规则没有命中？**
+
+确认当前使用本地模式，检查工作区和实际加载的配置文件。先用包含完整关键词的短任务测试预览，再逐项加入其他匹配条件。
 
 ## 本地开发
 
-桌面端与 SDK 的前端工具链使用 Bun，核心、CLI 和 Tauri 后端使用 Rust：
+准备好 Git、Bun、Rust 和系统所需的 [Tauri 2 构建依赖](https://v2.tauri.app/start/prerequisites/)。Rust 工具链版本由 [rust-toolchain.toml](rust-toolchain.toml) 指定。
 
 ```bash
 git clone https://github.com/GeWu-academy/coderelay.git
 cd coderelay
 bun install
-
-# 默认开发入口：Tauri 桌面端
 bun run dev
-
-# Rust CLI
-bun run cli agents --json
-
-# SDK
-bun run sdk:test
-bun run sdk:build
-
-# 全量检查
-bun run version:check
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-bun test
-bun run typecheck
-bun run desktop:typecheck
-bun run sdk:typecheck
-bun run --cwd apps/desktop build
 ```
 
-旧 Bun TUI 仍可运行：
+| 目录 | 职责 |
+| --- | --- |
+| [apps/desktop/src](apps/desktop/src) | React 界面、工作区状态和对话交互 |
+| [apps/desktop/src-tauri](apps/desktop/src-tauri) | Tauri 后端、桌面命令和系统集成 |
+| [crates/coderelay-core](crates/coderelay-core) | Agent 探测、路由、进程执行和 SQLite 会话存储 |
+| [crates/coderelay-protocol](crates/coderelay-protocol) | 事件和消息协议 |
 
 ```bash
-bun run legacy:dev
+bun run desktop:typecheck   # 检查桌面端类型
+bun test                    # 运行前端和脚本测试
+cargo test --workspace      # 运行 Rust 测试
+bun run desktop:build       # 构建桌面应用
 ```
-
----
 
 ## 开源协议
 
-本项目采用 [MIT License](LICENSE) 授权许可。
+[MIT License](LICENSE)

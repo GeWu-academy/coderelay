@@ -1,0 +1,56 @@
+name: Auto Merge
+
+on:
+  pull_request_target:
+    branches: [main]
+    types:
+      [
+        opened,
+        reopened,
+        synchronize,
+        labeled,
+        unlabeled,
+        ready_for_review,
+        converted_to_draft,
+        edited,
+      ]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: automerge-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  automerge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # This privileged workflow must never check out or execute PR code.
+      # Required CI checks on main enforce the merge gate; see ../AUTOMERGE.md.
+      - name: Sync auto-merge with the current PR label
+        env:
+          GH_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::error::Configure AUTOMERGE_TOKEN and main required CI checks as documented in .github/AUTOMERGE.md."
+            exit 1
+          fi
+
+          # Read live state so queued events cannot re-enable a removed label.
+          PR=$(gh pr view "$PR_NUMBER" --json state,baseRefName,isDraft,labels,headRefOid,autoMergeRequest)
+          if [[ $(jq -r '.state' <<< "$PR") != "OPEN" ]]; then
+            exit 0
+          fi
+
+          if jq -e '.baseRefName == "main" and (.isDraft | not) and (.labels | map(.name) | index("automerge") != null)' <<< "$PR" >/dev/null; then
+            gh pr merge "$PR_NUMBER" --auto --squash \
+              --match-head-commit "$(jq -r '.headRefOid' <<< "$PR")"
+          elif jq -e '.autoMergeRequest != null' <<< "$PR" >/dev/null; then
+            gh pr merge "$PR_NUMBER" --disable-auto
+          fi

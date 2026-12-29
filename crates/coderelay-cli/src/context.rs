@@ -159,7 +159,7 @@ pub fn load_context(
     let mut detected = scan_coding_clis(&host, &scanner_options);
     apply_command_overrides(&loaded_config.config, &mut detected, &scanner_options);
 
-    let roots = ModelProbeRoots::from_config(&home_dir, &environment, &loaded_config.config);
+    let roots = ModelProbeRoots::from_config(&home_dir, &cwd, &environment, &loaded_config.config);
     let probes = create_model_probes(roots);
     let catalog = probe_model_catalog(&detected, &loaded_config.config, &probes, &SystemHost);
 

@@ -7,7 +7,6 @@ import {
   ChevronRightIcon,
   CloseIcon,
   CopyIcon,
-  FileIcon,
   FilesIcon,
   FolderIcon,
   RefreshIcon,
@@ -16,28 +15,13 @@ import { getCodeThemePalette, useThemeStore } from "../../stores/themeStore";
 import type { FileTreeEntry, FolderStyleId, WorkspaceFileContent } from "../../types";
 import { messageOf, workspaceName } from "../../utils";
 import { tokenColor, tokenizeCodeLines } from "../../utils/codeHighlight";
+import { SemanticFileIcon } from "./fileStyles";
 import { SemanticFolderIcon } from "./folderStyles";
 
 export interface FilesViewProps {
   workspaceInput: string;
   onPickWorkspace?: () => void;
 }
-
-const EXTENSION_ACCENT: Record<string, string> = {
-  ts: "text-sky-600 dark:text-sky-400",
-  tsx: "text-sky-600 dark:text-sky-400",
-  js: "text-amber-600 dark:text-amber-400",
-  jsx: "text-amber-600 dark:text-amber-400",
-  rs: "text-orange-600 dark:text-orange-400",
-  py: "text-emerald-600 dark:text-emerald-400",
-  json: "text-yellow-600 dark:text-yellow-400",
-  md: "text-indigo-500 dark:text-indigo-400",
-  css: "text-pink-600 dark:text-pink-400",
-  html: "text-rose-600 dark:text-rose-400",
-  toml: "text-zinc-500 dark:text-zinc-400",
-  yaml: "text-purple-600 dark:text-purple-400",
-  yml: "text-purple-600 dark:text-purple-400",
-};
 
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) {
@@ -47,13 +31,6 @@ function formatFileSize(bytes: number): string {
     return `${(bytes / 1024).toFixed(1)} KB`;
   }
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
-
-function fileAccentClass(extension: string | null): string {
-  if (!extension) {
-    return "text-muted";
-  }
-  return EXTENSION_ACCENT[extension] ?? "text-muted";
 }
 
 interface TreeRowsProps {
@@ -151,7 +128,7 @@ function TreeRows({
                   size={14}
                 />
               ) : (
-                <FileIcon size={14} className={fileAccentClass(entry.extension)} />
+                <SemanticFileIcon name={entry.name} extension={entry.extension} size={14} />
               )}
 
               <span className="min-w-0 flex-1 truncate">{entry.name}</span>
@@ -562,7 +539,7 @@ export function FilesView({ workspaceInput, onPickWorkspace }: FilesViewProps) {
                     onClick={() => void handleSelectFile(tabPath)}
                     className="flex min-w-0 flex-1 items-center gap-1.5 py-1.5 pr-1 pl-3 text-left text-[12px]"
                   >
-                    <FileIcon size={13} className={fileAccentClass(ext)} />
+                    <SemanticFileIcon name={name} extension={ext} size={13} />
                     <span className={`truncate ${isActive ? "font-medium" : ""}`}>{name}</span>
                   </button>
                   <button
@@ -597,7 +574,11 @@ export function FilesView({ workspaceInput, onPickWorkspace }: FilesViewProps) {
           <>
             <div className="flex h-10 shrink-0 items-center justify-between gap-4 border-b border-line bg-sidebar/50 px-4">
               <div className="flex min-w-0 items-center gap-2">
-                <FileIcon size={14} className={fileAccentClass(fileContent.extension)} />
+                <SemanticFileIcon
+                  name={fileContent.name}
+                  extension={fileContent.extension}
+                  size={14}
+                />
                 <span className="truncate font-code text-[12px] text-ink">{fileContent.path}</span>
               </div>
               <div className="flex shrink-0 items-center gap-3">

@@ -72,3 +72,29 @@ fn oldest_turns_are_dropped_at_the_total_budget() {
     assert!(prompt.contains("第 6 问"));
     assert!(prompt.contains("第 10 问"));
 }
+
+#[test]
+fn oversized_history_prompt_preserves_recent_output_and_earlier_context() {
+    let long_prompt = format!("诊断日志{}不应保留的末尾", "界".repeat(12_000));
+    let history = [
+        turn(1, AgentId::Claude, "先前需求", "先前结论"),
+        turn(2, AgentId::Codex, &long_prompt, "日志分析结论"),
+    ];
+    let current = "新请求".repeat(3_000);
+    let result = build_prompt_with_context(&history, &current);
+    assert!(result.contains("诊断日志"));
+    assert!(result.contains('…'));
+    assert!(!result.contains("不应保留的末尾"));
+    assert!(result.contains("日志分析结论"));
+    assert!(result.contains("先前结论"));
+    assert!(result.ends_with(&current));
+    assert!(result.split("</context>").next().unwrap().chars().count() < 8_100);
+}
+
+#[test]
+fn history_prompt_at_limit_is_not_truncated() {
+    let prompt = "界".repeat(1_500);
+    let result = build_prompt_with_context(&[turn(1, AgentId::Codex, &prompt, "完成")], "next");
+    assert!(result.contains(&prompt));
+    assert!(!result.contains('…'));
+}

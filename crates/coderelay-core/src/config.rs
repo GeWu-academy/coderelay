@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
-use crate::agent::AgentId;
+use crate::agent::{AgentId, agent_ids};
 use crate::model::{ModelConfig, parse_model_ref};
 use crate::router::{RoutingMode, RoutingStrategy};
 
@@ -324,7 +324,8 @@ impl Config {
             issues.push(issue("version", format!("must be {CONFIG_VERSION}")));
         }
 
-        let has_enabled_agent = self.agents.values().any(|agent| agent.enabled);
+        let has_enabled_agent =
+            agent_ids().any(|id| self.agents.get(&id).is_none_or(|agent| agent.enabled));
         if has_enabled_agent
             && self
                 .agents

@@ -20,7 +20,6 @@ async function readJson(path: URL): Promise<unknown> {
 }
 
 const root = (await readJson(new URL("package.json", ROOT))) as PackageManifest;
-const sdk = (await readJson(new URL("packages/sdk-ts/package.json", ROOT))) as PackageManifest;
 const cargo = await Bun.file(new URL("Cargo.toml", ROOT)).text();
 const workspaceSection = cargo.match(/\[workspace\.package\]([\s\S]*?)(?:\n\[|$)/)?.[1] ?? "";
 const cargoVersion = workspaceSection.match(/^\s*version\s*=\s*"([^"]+)"/m)?.[1];
@@ -38,7 +37,6 @@ const tauriVersion = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(tauri.version
 
 const versions = {
   root: requireVersion(root.version, "package.json"),
-  sdk: requireVersion(sdk.version, "packages/sdk-ts/package.json"),
   cargo: requireVersion(cargoVersion, "Cargo.toml [workspace.package]"),
   tauri: requireVersion(tauriVersion, "tauri.conf.json"),
 };
