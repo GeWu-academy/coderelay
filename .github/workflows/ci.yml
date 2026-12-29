@@ -39,8 +39,8 @@ jobs:
       - name: Test
         run: cargo test -p coderelay-core -p coderelay-protocol -p coderelay-cli
 
-  web-sdk-desktop:
-    name: Web + SDK + Desktop frontend
+  web-desktop:
+    name: Web + Desktop frontend
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -75,15 +75,6 @@ jobs:
 
       - name: Root compatibility tests
         run: bun test
-
-      - name: SDK typecheck
-        run: bun run sdk:typecheck
-
-      - name: SDK tests
-        run: bun run sdk:test
-
-      - name: SDK build
-        run: bun run sdk:build
 
       - name: Desktop typecheck
         run: bun run desktop:typecheck

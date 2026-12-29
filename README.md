@@ -32,7 +32,6 @@
 - [快速开始](#快速开始)
   - [桌面端](#桌面端)
   - [Rust CLI](#rust-cli)
-  - [TypeScript SDK](#typescript-sdk)
   - [源码运行](#源码运行)
 - [使用指南](#使用指南)
   - [CLI 任务路由模式（run）](#cli-任务路由模式run)
@@ -57,7 +56,7 @@
 
 **痛点**：每次切换任务都要手动寻找命令、适配命令行参数、人肉权衡模型成本与上下文窗口。
 
-**解决方案**：`coderelay` 是一个桌面优先的本地 Agent 控制平面。Tauri 桌面端、Rust CLI 和 TypeScript SDK 共享同一套 Rust Core，完成 Agent 扫描、模型探测、路由、执行、取消和 SQLite 会话记录。CLI 保留给自动化、诊断和高级用户，不再作为产品主入口。
+**解决方案**：`coderelay` 是一个桌面优先的本地 Agent 控制平面。Tauri 桌面端和 Rust CLI 共享同一套 Rust Core，完成 Agent 扫描、模型探测、路由、执行、取消和 SQLite 会话记录。CLI 保留给自动化、诊断和高级用户，不再作为产品主入口。
 
 ---
 
@@ -70,7 +69,6 @@
 - 💾 **跨 CLI 会话**：桌面端自动写入 SQLite；续跑会话时把历史上下文安全注入下一位 Agent。
 - 🎨 **个性化外观**：主题预设、浅色/深色切换，支持上传本地图片作为自定义背景并调节不透明度。
 - 🧰 **自动化 CLI**：`run / agents / models / doctor / favorite`，适合脚本、CI 和排障。
-- 🔌 **TypeScript SDK**：通过版本化 NDJSON stdio 协议调用本地 host，支持类型化请求和流式事件。
 - 🛡️ **受控执行**：前端只能提交领域请求，不能传任意 shell 或 argv；取消会回收整个进程组。
 
 ---
@@ -108,7 +106,7 @@
 
 ## 快速开始
 
-当前主入口是 Tauri 桌面应用。Rust CLI 和 TypeScript SDK 与桌面端共享同一核心实现。
+当前主入口是 Tauri 桌面应用。Rust CLI 与桌面端共享同一核心实现。
 
 ### 桌面端
 
@@ -142,34 +140,6 @@ cargo run -p coderelay-cli -- doctor --json
 ```
 
 > npm 包中的 `coderelay`/`cr` 命令仍指向旧 Bun 实现，作为迁移期的回退入口；新的原生 CLI 通过 Cargo 安装。
-
-### TypeScript SDK
-
-```bash
-bun add @alkaidstart/coderelay-sdk
-```
-
-```ts
-import { CoderelayClient } from "@alkaidstart/coderelay-sdk";
-
-const client = new CoderelayClient();
-const discovery = await client.discoverAgents({ cwd: process.cwd() });
-const run = await client.run({
-  workspace: { cwd: process.cwd() },
-  request: { prompt: "Fix the failing tests" },
-});
-
-for await (const event of run) {
-  if (event.kind === "assistant_text") {
-    process.stdout.write(event.text);
-  }
-}
-
-const result = await run.completed;
-await client.close();
-```
-
-SDK 默认启动 `coderelay sdk`，通过版本化 NDJSON stdio 通信。
 
 ### 源码运行
 
@@ -269,7 +239,7 @@ coderelay favorite clear
 bun run legacy:dev
 ```
 
-新功能应进入 Rust CLI、Tauri 桌面端或 SDK。
+新功能应进入 Rust CLI 或 Tauri 桌面端。
 
 ---
 
@@ -368,9 +338,8 @@ coderelay/
 ├── apps/desktop/            # Tauri 2 桌面端（React 前端 + src-tauri Rust 后端）
 ├── crates/
 │   ├── coderelay-core/      # 扫描、路由、执行、SQLite 会话等核心实现
-│   ├── coderelay-protocol/  # 版本化 NDJSON 协议类型（CLI / SDK / 桌面共用）
-│   └── coderelay-cli/       # Rust CLI（run / agents / models / doctor / favorite / sdk）
-├── packages/sdk-ts/         # TypeScript SDK（@alkaidstart/coderelay-sdk）
+│   ├── coderelay-protocol/  # 版本化 NDJSON 协议类型（CLI / 桌面共用）
+│   └── coderelay-cli/       # Rust CLI（run / agents / models / doctor / favorite）
 ├── src/                     # 旧 Bun CLI/TUI（迁移兼容，不再新增功能）
 ├── docs/                    # 架构与设计文档
 ├── assets/                  # Logo、产品图与架构图
@@ -381,7 +350,7 @@ coderelay/
 
 ## 本地开发
 
-桌面端与 SDK 的前端工具链使用 Bun，核心、CLI 和 Tauri 后端使用 Rust：
+桌面端的前端工具链使用 Bun，核心、CLI 和 Tauri 后端使用 Rust：
 
 ```bash
 git clone https://github.com/GeWu-academy/coderelay.git
@@ -394,10 +363,6 @@ bun run dev
 # Rust CLI
 bun run cli agents --json
 
-# SDK
-bun run sdk:test
-bun run sdk:build
-
 # 全量检查
 bun run version:check
 cargo fmt --all -- --check
@@ -406,7 +371,6 @@ cargo test --workspace
 bun test
 bun run typecheck
 bun run desktop:typecheck
-bun run sdk:typecheck
 bun run --cwd apps/desktop build
 ```
 

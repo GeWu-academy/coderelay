@@ -23,7 +23,6 @@
     "target",
     "apps/desktop/dist",
     "apps/desktop/src-tauri",
-    "packages/sdk-ts/dist",
     ".claude",
     ".cursor",
     "docs",

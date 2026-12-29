@@ -43,22 +43,18 @@
     "rust:test": "cargo test --workspace",
     "rust:fmt": "cargo fmt --all -- --check",
     "rust:clippy": "cargo clippy --workspace --all-targets -- -D warnings",
-    "sdk:build": "bun run --cwd packages/sdk-ts build",
-    "sdk:typecheck": "bun run --cwd packages/sdk-ts typecheck",
-    "sdk:test": "bun run --cwd packages/sdk-ts test",
     "legacy:dev": "bun src/cli.tsx",
     "cli": "cargo run -p coderelay-cli --",
     "cli:build": "cargo build --release -p coderelay-cli",
     "cli:install": "cargo install --path crates/coderelay-cli --locked",
     "version:check": "bun scripts/check-versions.ts",
-    "check": "bun run version:check && bun run lint && bun run format:check && bun run typecheck && bun test && bun run sdk:typecheck && bun run sdk:test && bun run rust:fmt && bun run rust:clippy && bun run rust:test"
+    "check": "bun run version:check && bun run lint && bun run format:check && bun run typecheck && bun test && bun run rust:fmt && bun run rust:clippy && bun run rust:test"
   },
   "bin": {
     "coderelay": "src/cli.ts",
     "cr": "src/cli.ts"
   },
   "workspaces": [
-    "apps/desktop",
-    "packages/sdk-ts"
+    "apps/desktop"
   ]
 }
